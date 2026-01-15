@@ -13,7 +13,7 @@ import (
 )
 
 // SetupAPIEndpoints APIエンドポイントを設定
-func SetupAPIEndpoints(router *gin.Engine, diaryController *controllers.DiaryController, diaryAnalysisController *controllers.DiaryAnalysisController, userController *controllers.UserController) {
+func SetupAPIEndpoints(router *gin.Engine, diaryController *controllers.DiaryController, diaryAnalysisController *controllers.DiaryAnalysisController, userController *controllers.UserController, oauthController *controllers.OAuthController) {
 	// ヘルスチェックエンドポイント
 	router.GET("/ping", func(c *gin.Context) {
 		log.Printf("[DEBUG] Ping endpoint called - returning pong message")
@@ -61,6 +61,18 @@ func SetupAPIEndpoints(router *gin.Engine, diaryController *controllers.DiaryCon
 		api.POST("/guest-login", userController.GuestLogin)
 		api.POST("/refresh-token", userController.RefreshToken)
 
+		// OAuth endpoints (no authentication required)
+		oauthGroup := api.Group("/auth")
+		{
+			// Google OAuth
+			oauthGroup.GET("/google", oauthController.GoogleLogin)
+			oauthGroup.GET("/google/callback", oauthController.GoogleCallback)
+
+			// Future providers can be added here:
+			// oauthGroup.GET("/apple", oauthController.AppleLogin)
+			// oauthGroup.GET("/apple/callback", oauthController.AppleCallback)
+		}
+
 		// 認証が必要なグループ
 		auth := api.Group("")
 		auth.Use(middleware.JWTAuthMiddleware())
@@ -74,5 +86,9 @@ func SetupAPIEndpoints(router *gin.Engine, diaryController *controllers.DiaryCon
 		auth.DELETE("/me", userController.DeleteMe)
 		auth.GET("/me", userController.GetMe)
 		auth.PATCH("/me", userController.PatchMe)
+
+		// OAuth linking endpoints (authentication required)
+		auth.POST("/auth/link/google", oauthController.LinkGoogleAccount)
+		auth.GET("/auth/link/google/callback", oauthController.LinkGoogleCallback)
 	}
 }

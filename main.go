@@ -8,6 +8,7 @@ import (
 	"time"
 	"tofunote-backend/api/controllers"
 	"tofunote-backend/infra"
+	"tofunote-backend/infra/oauth"
 	"tofunote-backend/repositories"
 	"tofunote-backend/routes"
 	"tofunote-backend/routes/middleware"
@@ -121,11 +122,30 @@ func initializeApp() {
 			routes.SetupSwaggerEndpoints(router)
 			log.Println("[DEBUG] Lambda initializeApp: routes.SetupSwaggerEndpoints 完了")
 
-			log.Println("[DEBUG] Lambda initializeApp: routes.SetupAPIEndpoints 開始")
+			log.Println("[DEBUG] Lambda initializeApp: User setup 開始")
 			userRepo := repositories.NewUserRepository(db)
 			withdrawUsecase := usecases.NewUserWithdrawUsecase(userRepo, diaryRepository)
 			userController := controllers.NewUserController(userRepo, withdrawUsecase)
-			routes.SetupAPIEndpoints(router, diaryController, diaryAnalysisController, userController)
+			log.Println("[DEBUG] Lambda initializeApp: User setup 完了")
+
+			// NEW: OAuth setup
+			log.Println("[DEBUG] Lambda initializeApp: OAuth setup 開始")
+			ctx := context.Background()
+			oauthStateRepo := repositories.NewPostgresOAuthStateRepository(db)
+
+			providerFactory, err := oauth.NewProviderFactory(ctx)
+			if err != nil {
+				log.Printf("[ERROR] OAuth Provider Factory初期化失敗: %v", err)
+				panic(err)
+			}
+
+			oauthLoginUsecase := usecases.NewOAuthLoginUsecase(userRepo, oauthStateRepo, providerFactory)
+			oauthLinkUsecase := usecases.NewOAuthLinkUsecase(userRepo, oauthStateRepo, providerFactory)
+			oauthController := controllers.NewOAuthController(oauthLoginUsecase, oauthLinkUsecase)
+			log.Println("[DEBUG] Lambda initializeApp: OAuth setup 完了")
+
+			log.Println("[DEBUG] Lambda initializeApp: routes.SetupAPIEndpoints 開始")
+			routes.SetupAPIEndpoints(router, diaryController, diaryAnalysisController, userController, oauthController)
 			log.Println("[DEBUG] Lambda initializeApp: routes.SetupAPIEndpoints 完了")
 
 			log.Println("[DEBUG] Lambda initializeApp: ginadapter.New(router) 開始")

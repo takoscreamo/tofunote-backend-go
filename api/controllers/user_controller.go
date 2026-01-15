@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"net/http"
+	"os"
 	"tofunote-backend/domain/user"
 	"tofunote-backend/infra"
 
@@ -77,18 +78,36 @@ func (c *UserController) GuestLogin(ctx *gin.Context) {
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": "トークン生成に失敗しました"})
 		return
 	}
+
+	// Set HttpOnly cookies (OAuth と同じ方式)
+	// 開発環境ではドメインを空にして現在のホストに設定
+	secure := os.Getenv("ENV") == "prod"
+	ctx.SetCookie("token", token, 24*60*60, "/", "", secure, true)
+	ctx.SetCookie("refresh_token", refreshToken, 30*24*60*60, "/", "", secure, true)
+
+	// JSON response も維持（後方互換性）
 	ctx.JSON(http.StatusOK, GuestLoginResponse{Token: token, RefreshToken: refreshToken, ID: newUUID})
 }
 
 // RefreshToken: リフレッシュトークンで新しいJWTを発行
 func (c *UserController) RefreshToken(ctx *gin.Context) {
 	var req RefreshTokenRequest
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+	// JSON bodyからの読み取りを試みる（エラーは無視）
+	_ = ctx.ShouldBindJSON(&req)
+
+	// 優先順位: 1. JSON body, 2. Cookie
+	refreshToken := req.RefreshToken
+	if refreshToken == "" {
+		refreshToken, _ = ctx.Cookie("refresh_token")
+	}
+
+	if refreshToken == "" {
+		ctx.JSON(http.StatusUnauthorized, gin.H{"error": "refresh_token is required"})
 		return
 	}
+
 	// リフレッシュトークンでユーザー検索
-	u, err := c.repo.FindByRefreshToken(ctx.Request.Context(), req.RefreshToken)
+	u, err := c.repo.FindByRefreshToken(ctx.Request.Context(), refreshToken)
 	if err != nil || u == nil {
 		ctx.JSON(http.StatusUnauthorized, gin.H{"error": "invalid refresh token"})
 		return
@@ -98,6 +117,11 @@ func (c *UserController) RefreshToken(ctx *gin.Context) {
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": "トークン生成に失敗しました"})
 		return
 	}
+
+	// 新しいトークンをCookieにも設定
+	secure := os.Getenv("ENV") == "prod"
+	ctx.SetCookie("token", token, 24*60*60, "/", "", secure, true)
+
 	ctx.JSON(http.StatusOK, RefreshTokenResponse{Token: token})
 }
 
@@ -140,9 +164,11 @@ func (c *UserController) GetMe(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, gin.H{
-		"id":       u.ID,
-		"nickname": u.Nickname,
-		// 必要に応じて他の項目も追加
+		"id":          u.ID,
+		"nickname":    u.Nickname,
+		"provider":    u.Provider,
+		"provider_id": u.ProviderID,
+		"is_guest":    u.IsGuest,
 	})
 }
 
